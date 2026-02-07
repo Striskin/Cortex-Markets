@@ -1,0 +1,16 @@
+flask
+python-dotenv
+pymongo
+werkzeug
+PyJWT
+yfinance
+pandas
+numpy
+scikit-learn
+xgboost
+tensorflow
+nltk
+ta
+joblib
+flask-cors
+bcrypt
