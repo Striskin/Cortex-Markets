@@ -2,6 +2,7 @@
 import React, {useState, useEffect} from 'react'
 import API from '../services/api'
 import '../styles/Home.css'
+import AnimatedBackground from '../components/AnimatedBackground'
 import { LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ComposedChart, ReferenceLine } from 'recharts'
 
 
@@ -91,9 +92,16 @@ const [symbol, setSymbol] = useState('AAPL')
 const [period, setPeriod] = useState('1mo')
 const [data, setData] = useState(null)
 const [chartType, setChartType] = useState('line')
-const [predictions, setPredictions] = useState(null)
+const [activePredictions, setActivePredictions] = useState([])
 const [loadingPrediction, setLoadingPrediction] = useState(false)
 const [hoveredBtn, setHoveredBtn] = useState(null)
+
+// Model colors for predictions
+const modelColors = {
+  sentiment: '#ff6b6b',
+  lstm: '#4ecdc4',
+  xgboost: '#ffd93d'
+}
 
 
 useEffect(()=>{ fetchData() }, [symbol, period])
@@ -103,7 +111,7 @@ async function fetchData(){
 try{
 const res = await API.get('/stock', {params:{symbol, period, interval:'1d'}})
 setData(res.data.data)
-setPredictions(null)
+setActivePredictions([])
 }catch(e){
 console.error(e)
 setData(null)
@@ -114,13 +122,25 @@ async function runPrediction(modelName){
 setLoadingPrediction(true)
 try{
 const res = await API.get('/ml/predict', {params:{symbol, model: modelName}})
-setPredictions({model: modelName, data: res.data.predictions})
+const predData = res.data.predictions
+if (!predData || !Array.isArray(predData) || predData.length === 0) {
+  throw new Error('Invalid response format from server')
+}
+// Add to activePredictions if not already there
+setActivePredictions(prev => {
+  const exists = prev.find(p => p.model === modelName)
+  if (exists) return prev
+  return [...prev, {model: modelName, data: predData}]
+})
 }catch(e){
 alert(`${modelName} prediction failed: ${e.message}`)
-setPredictions(null)
 }finally{
 setLoadingPrediction(false)
 }
+}
+
+function removePrediction(modelName) {
+setActivePredictions(prev => prev.filter(p => p.model !== modelName))
 }
 
 
@@ -135,6 +155,29 @@ const chartData = data.slice(-30).map((r, idx) => ({
   low: parseFloat(r.low.toFixed(2)),
   index: idx
 }))
+
+// Add prediction data to chart
+activePredictions.forEach(pred => {
+  if (!pred.data || pred.data.length === 0) return
+  
+  const predStart = data.slice(-1)[0]?.date
+  if (!predStart) return
+  
+  pred.data.forEach((predPrice, dayOffset) => {
+    const predDate = new Date(predStart)
+    predDate.setDate(predDate.getDate() + dayOffset + 1)
+    
+    const dateStr = predDate.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit' })
+    
+    let existingPoint = chartData.find(d => d.date === dateStr)
+    if (!existingPoint) {
+      existingPoint = { date: dateStr, index: chartData.length }
+      chartData.push(existingPoint)
+    }
+    
+    existingPoint[`pred_${pred.model}`] = parseFloat(predPrice.toFixed(2))
+  })
+})
 
 return (
 <div className="panel">
@@ -183,14 +226,26 @@ return (
 <YAxis />
 <Tooltip />
 <Legend />
-<Line type="monotone" dataKey="close" stroke="#8884d8" name="Close" />
-<Line type="monotone" dataKey="open" stroke="#82ca9d" name="Open" />
+<Line type="monotone" dataKey="close" stroke="#8884d8" name="Close" strokeWidth={2} />
+<Line type="monotone" dataKey="open" stroke="#82ca9d" name="Open" strokeWidth={2} />
+{activePredictions.map(pred => (
+<Line 
+  key={`pred-${pred.model}`}
+  type="monotone" 
+  dataKey={`pred_${pred.model}`} 
+  stroke={modelColors[pred.model]} 
+  name={`${pred.model.toUpperCase()} Prediction`}
+  strokeWidth={2}
+  strokeDasharray="5 5"
+  dot={{r: 3}}
+/>
+))}
 </LineChart>
 </ResponsiveContainer>
 )}
 {chartType === 'area' && (
 <ResponsiveContainer width="100%" height={400}>
-<AreaChart data={chartData} margin={{ top: 5, right: 30, left: 0, bottom: 5 }}>
+<ComposedChart data={chartData} margin={{ top: 5, right: 30, left: 0, bottom: 5 }}>
 <CartesianGrid strokeDasharray="3 3" />
 <XAxis dataKey="date" />
 <YAxis />
@@ -198,7 +253,19 @@ return (
 <Legend />
 <Area type="monotone" dataKey="close" fill="#8884d8" stroke="#8884d8" name="Close" />
 <Area type="monotone" dataKey="open" fill="#82ca9d" stroke="#82ca9d" name="Open" />
-</AreaChart>
+{activePredictions.map(pred => (
+<Line 
+  key={`pred-${pred.model}`}
+  type="monotone" 
+  dataKey={`pred_${pred.model}`} 
+  stroke={modelColors[pred.model]} 
+  name={`${pred.model.toUpperCase()} Prediction`}
+  strokeWidth={2}
+  strokeDasharray="5 5"
+  dot={{r: 3}}
+/>
+))}
+</ComposedChart>
 </ResponsiveContainer>
 )}
 {chartType === 'candle' && (
@@ -207,58 +274,87 @@ return (
 </div>
 )}
 
+{/* Active Predictions List */}
+{activePredictions.length > 0 && (
+<div style={{marginTop: 20, paddingTop: 20, borderTop: '1px solid #ddd'}}>
+<h4>Active Predictions</h4>
+<div style={{display: 'flex', gap: 8, flexWrap: 'wrap'}}>
+{activePredictions.map(pred => (
+<div key={pred.model} style={{
+  padding: '8px 12px',
+  backgroundColor: modelColors[pred.model],
+  color: '#fff',
+  borderRadius: 6,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  fontSize: 14,
+  fontWeight: 'bold'
+}}>
+<span>{pred.model.toUpperCase()}</span>
+<button 
+  onClick={() => removePrediction(pred.model)}
+  style={{
+    background: 'rgba(255,255,255,0.3)',
+    border: 'none',
+    borderRadius: 3,
+    color: '#fff',
+    cursor: 'pointer',
+    padding: '2px 6px',
+    fontSize: 12
+  }}>
+  ✕
+</button>
+</div>
+))}
+</div>
+</div>
+)}
+
 {/* Prediction Section */}
 <div style={{marginTop: 20, paddingTop: 20, borderTop: '1px solid #ddd'}}>
-<h4>🤖 Predictions</h4>
-<div style={{display: 'flex', gap: 8, marginBottom: 12}}>
+<h4>AI Models</h4>
+<div style={{display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap'}}>
 <button onClick={() => runPrediction('sentiment')} 
   onMouseEnter={() => setHoveredBtn('pred-sentiment')} 
   onMouseLeave={() => setHoveredBtn(null)}
-  disabled={loadingPrediction} 
+  disabled={loadingPrediction || activePredictions.find(p => p.model === 'sentiment')}
   style={{
     ...buttonStyle,
-    backgroundColor: '#28a745',
+    backgroundColor: activePredictions.find(p => p.model === 'sentiment') ? '#00aa00' : '#28a745',
     color: '#fff',
     opacity: loadingPrediction ? 0.6 : 1,
-    ...(hoveredBtn === 'pred-sentiment' && !loadingPrediction && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
+    ...(hoveredBtn === 'pred-sentiment' && !loadingPrediction && !activePredictions.find(p => p.model === 'sentiment') && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
   }}>
-  {loadingPrediction ? 'Loading...' : 'Sentiment Model'}
+  {activePredictions.find(p => p.model === 'sentiment') ? '✓ Sentiment' : loadingPrediction ? 'Loading...' : 'Sentiment Model'}
 </button>
 <button onClick={() => runPrediction('lstm')} 
   onMouseEnter={() => setHoveredBtn('pred-lstm')} 
   onMouseLeave={() => setHoveredBtn(null)}
-  disabled={loadingPrediction} 
+  disabled={loadingPrediction || activePredictions.find(p => p.model === 'lstm')}
   style={{
     ...buttonStyle,
-    backgroundColor: '#28a745',
+    backgroundColor: activePredictions.find(p => p.model === 'lstm') ? '#00aa00' : '#28a745',
     color: '#fff',
     opacity: loadingPrediction ? 0.6 : 1,
-    ...(hoveredBtn === 'pred-lstm' && !loadingPrediction && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
+    ...(hoveredBtn === 'pred-lstm' && !loadingPrediction && !activePredictions.find(p => p.model === 'lstm') && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
   }}>
-  {loadingPrediction ? 'Loading...' : 'LSTM Model'}
+  {activePredictions.find(p => p.model === 'lstm') ? '✓ LSTM' : loadingPrediction ? 'Loading...' : 'LSTM Model'}
 </button>
 <button onClick={() => runPrediction('xgboost')} 
   onMouseEnter={() => setHoveredBtn('pred-xgb')} 
   onMouseLeave={() => setHoveredBtn(null)}
-  disabled={loadingPrediction} 
+  disabled={loadingPrediction || activePredictions.find(p => p.model === 'xgboost')}
   style={{
     ...buttonStyle,
-    backgroundColor: '#28a745',
+    backgroundColor: activePredictions.find(p => p.model === 'xgboost') ? '#00aa00' : '#28a745',
     color: '#fff',
     opacity: loadingPrediction ? 0.6 : 1,
-    ...(hoveredBtn === 'pred-xgb' && !loadingPrediction && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
+    ...(hoveredBtn === 'pred-xgb' && !loadingPrediction && !activePredictions.find(p => p.model === 'xgboost') && {transform: 'scale(1.08)', boxShadow: '0 0 15px rgba(40,167,69,0.7)'})
   }}>
-  {loadingPrediction ? 'Loading...' : 'XGBoost Model'}
+  {activePredictions.find(p => p.model === 'xgboost') ? '✓ XGBoost' : loadingPrediction ? 'Loading...' : 'XGBoost Model'}
 </button>
 </div>
-{predictions && (
-<div style={{backgroundColor: '#1a1a2e', color: '#e0e0e0', padding: 16, borderRadius: 6, maxHeight: 250, overflowY: 'auto', border: '2px solid #16213e', boxShadow: '0 0 20px rgba(0,150,200,0.3)'}}>
-<strong style={{color: '#00d4ff'}}>{predictions.model.toUpperCase()} Predictions (Next 10 days):</strong>
-<pre style={{fontSize: 12, marginTop: 12, fontFamily: 'monospace', color: '#00ff88'}}>
-{predictions.data.map((p, i) => `Day ${String(i+1).padStart(2, ' ')}: $${p.toFixed(2)}`).join('\n')}
-</pre>
-</div>
-)}
 </div>
 </div>
 )
@@ -267,6 +363,8 @@ return (
 
 return (
 <div>
+<AnimatedBackground />
+<div style={{position: 'relative', zIndex: 1}}>
 {/* Popular Stocks */}
 <div className="panel" style={{marginBottom: 12}}>
 <h4 style={{marginBottom: 8}}>Popular Stocks</h4>
@@ -306,6 +404,7 @@ return (
 
 
 {renderChart()}
+</div>
 </div>
 )
 }

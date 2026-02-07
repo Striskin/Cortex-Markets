@@ -107,6 +107,32 @@ def predict_xgb(model, recent_df: pd.DataFrame):
     X = feat[["Close", "sma_10", "sma_50", "rsi", "macd", "macd_signal", "Volume"]].iloc[-1:]
     return float(model.predict(X)[0])
 
+def predict_xgb_multistep(model, recent_df: pd.DataFrame, steps: int = 10):
+    """
+    Make multi-step predictions by iteratively predicting and updating features.
+    recent_df: DataFrame with Open, High, Low, Close, Volume.
+    Returns list of predicted prices for the next 'steps' days.
+    """
+    predictions = []
+    df = recent_df.copy().reset_index(drop=True)
+    
+    for _ in range(steps):
+        feat = _technical_features(df)
+        X = feat[["Close", "sma_10", "sma_50", "rsi", "macd", "macd_signal", "Volume"]].iloc[-1:]
+        pred_price = float(model.predict(X)[0])
+        predictions.append(pred_price)
+        
+        # Add predicted price to dataframe for next iteration
+        # Create a new row with the predicted close price
+        new_row = df.iloc[-1].copy()
+        new_row["Close"] = pred_price
+        new_row["Open"] = pred_price
+        new_row["High"] = pred_price * 1.01  # Slight variation
+        new_row["Low"] = pred_price * 0.99
+        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+    
+    return predictions
+
 def save_xgb(model, path: str):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     joblib.dump(model, path)

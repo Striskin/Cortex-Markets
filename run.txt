@@ -24,4 +24,5 @@ npm run start
 #in a diff temrinal 
 
 cd backend
+ venv\Scripts\activate    
 python app.py

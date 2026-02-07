@@ -90,7 +90,8 @@ def sentiment_augmented_predict(symbol: str, lookback: int = 60, predict_steps: 
         p = model.predict(cur.reshape(1,-1))[0]
         preds_scaled.append(p)
         cur = np.concatenate([cur[1:-1], [p], [avg_sent]])
-    preds = MinMaxScaler().fit(scaled.reshape(-1,1)).inverse_transform(np.array(preds_scaled).reshape(-1,1)).flatten().tolist()
+    # Use the SAME scaler that was used to normalize the original data
+    preds = scaler.inverse_transform(np.array(preds_scaled).reshape(-1,1)).flatten().tolist()
     return preds
 
 # ----- Multi-step LSTM -----
@@ -191,3 +192,27 @@ def predict_xgb(model, recent_df):
     # Fill any remaining NaN values with 0
     X = X.fillna(0.0)
     return float(model.predict(X)[0])
+
+def predict_xgb_multistep(model, recent_df, steps: int = 10):
+    """
+    Make multi-step predictions by iteratively predicting and updating features.
+    """
+    predictions = []
+    df = recent_df.copy().reset_index(drop=True)
+    
+    for _ in range(steps):
+        feat = _technical_features(df)
+        X = feat[["Close","sma_10","sma_50","rsi","macd","macd_signal","Volume"]].iloc[-1:]
+        X = X.fillna(0.0)
+        pred_price = float(model.predict(X)[0])
+        predictions.append(pred_price)
+        
+        # Add predicted price to dataframe for next iteration
+        new_row = df.iloc[-1].copy()
+        new_row["Close"] = pred_price
+        new_row["Open"] = pred_price
+        new_row["High"] = pred_price * 1.01
+        new_row["Low"] = pred_price * 0.99
+        df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
+    
+    return predictions

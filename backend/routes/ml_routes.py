@@ -107,8 +107,8 @@ def predict():
                     # need a recent df for indicators
                     hist = ml_service.fetch_history(symbol, period="2y", interval="1d")
                     recent_df = hist[["Open","High","Low","Close","Volume"]].iloc[-120:].copy()
-                    val = ml_xgb.predict_xgb(xgb_model, recent_df)
-                    return jsonify({"model": "xgboost", "symbol": symbol, "prediction": float(val)})
+                    preds = ml_xgb.predict_xgb_multistep(xgb_model, recent_df, steps=10)
+                    return jsonify({"model": "xgboost", "symbol": symbol, "predictions": preds})
                 except FileNotFoundError:
                     pass
                 except Exception:
@@ -118,8 +118,8 @@ def predict():
             # train small xgb on-request (demo)
             model_xgb, mse, feat = ml_service.train_xgb(symbol, period="2y", horizon=1)
             recent_raw = feat[["Open","High","Low","Close","Volume"]].iloc[-60:].copy()
-            val = ml_service.predict_xgb(model_xgb, recent_raw)
-            return jsonify({"model": "xgboost", "symbol": symbol, "prediction": float(val), "mse": float(mse)})
+            preds = ml_service.predict_xgb_multistep(model_xgb, recent_raw, steps=10)
+            return jsonify({"model": "xgboost", "symbol": symbol, "predictions": preds, "mse": float(mse)})
 
         return _json_error("unknown model, choose 'sentiment', 'lstm' or 'xgboost'", 400)
 
