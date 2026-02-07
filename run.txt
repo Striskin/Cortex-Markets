@@ -6,10 +6,22 @@ pip install bcrypt passlib
 cp .env
 python app.py
 
-
+#in a diff temrinal 
 
 cd frontend
 npm install
 npm install vite --save-dev
 npm install recharts
 npm run start
+
+
+After initial install only run
+
+cd frontend
+npm run start
+
+
+#in a diff temrinal 
+
+cd backend
+python app.py
